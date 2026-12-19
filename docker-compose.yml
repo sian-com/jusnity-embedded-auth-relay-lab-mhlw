@@ -1,4 +1,4 @@
-name: jusnity-embedded-auth-relay-lab
+name: jusnity-embedded-auth-relay-lab-main
 
 # 教材用の演習環境（127.0.0.1 専用・架空データのみ）。資格情報はすべてデモ用の固定値。
 services:
