@@ -56,7 +56,8 @@ def require_operator(request: Request) -> None:
     expected = os.environ.get("OPERATOR_TOKEN", "")
     raw = request.headers.get("authorization", "")
     scheme, _, value = raw.partition(" ")
-    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(value.strip(), expected):
+    given = value.strip().encode("utf-8", "replace")
+    if not expected or scheme.lower() != "bearer" or not hmac.compare_digest(given, expected.encode("utf-8")):
         raise HTTPException(status_code=401, detail="operator token required")
 
 

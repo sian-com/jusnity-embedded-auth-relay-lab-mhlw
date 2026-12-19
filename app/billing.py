@@ -109,7 +109,8 @@ def logout(request: Request):
 def introspect(body: IntrospectIn, request: Request):
     """関連システム（linked）だけが使う、セッションの確認。サービス間の共有キーが必要。"""
     key = os.environ.get("LINKED_SERVICE_KEY", "")
-    if not key or not secrets.compare_digest(request.headers.get("x-service-key", ""), key):
+    given = request.headers.get("x-service-key", "").encode("utf-8", "replace")
+    if not key or not secrets.compare_digest(given, key.encode("utf-8")):
         raise HTTPException(status_code=401, detail="service key required")
     with db() as conn:
         row = conn.execute(
