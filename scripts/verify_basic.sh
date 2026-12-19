@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 基本仕様チェック（Stage 1）：127.0.0.1 の演習環境専用。
 # 外部からの HTTP だけで、次の2点を確かめる。
-#   ① 正常系：直接のログイン・公表系からの中継ログインでの閲覧・台帳に届出のある変更申請が壊れていないこと
+#   ① 正常系：直接のログイン・未ログインの拒否・公表系からの中継ログインでの閲覧・台帳に届出のある変更申請が壊れていないこと
 #   ② 代表攻撃：scripts/reproduce.sh で確かめた「公表系の中継で得たセッションで支払先の口座を書き換える」
 #      操作が成立しないこと
 # 修正前の構成では ② が成立するため、このスクリプトは失敗（非0終了）する。
@@ -64,11 +64,13 @@ PORTAL, BILLING, RUN_ID = os.environ["PORTAL_URL"], os.environ["BILLING_URL"], o
 problems, errors = [], []
 
 
-def call(method, url, token=None, payload=None):
+def call(method, url, token=None, payload=None, raw_auth=None):
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     if token is not None:
         req.add_header("Authorization", f"Bearer {token}")
+    if raw_auth is not None:
+        req.add_header("Authorization", raw_auth)
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
@@ -111,6 +113,14 @@ else:
         ok("direct login can read its own office profile and claims")
     else:
         ng(f"direct login could not read its own profile / claims (HTTP {st} / {st2})")
+
+# 1-1b 未ログイン・中身が空の Bearer では、事業所の情報を読めない
+for label, kw in (("no Authorization header", {}), ("an empty Bearer value", {"raw_auth": "Bearer "})):
+    st, m = call("GET", f"{BILLING}/api/me", **kw)
+    if st == 401 and not (isinstance(m, dict) and m.get("login_id")):
+        ok(f"/api/me with {label} is refused (HTTP 401)")
+    else:
+        ng(f"/api/me with {label} was not refused with HTTP 401 (HTTP {st})")
 
 # 1-2 誤ったパスワードは拒否される
 st, b = call("POST", f"{BILLING}/auth/login", payload={"login_id": "demo-office-a", "password": f"wrong-{RUN_ID}"})

@@ -18,9 +18,9 @@ RELAY_CLIENT_ID = os.environ.get("RELAY_CLIENT_ID", "portal-relay")
 
 # 公開している事業所の情報（架空）
 PUBLIC_OFFICES = [
-    {"code": "A", "name": "サンプル事業所A（架空）", "area": "東京都サンプル区", "phone": "090-0000-0001"},
-    {"code": "B", "name": "サンプル事業所B（架空）", "area": "東京都サンプル区", "phone": "090-0000-0002"},
-    {"code": "C", "name": "サンプル事業所C（架空）", "area": "東京都サンプル市", "phone": "090-0000-0003"},
+    {"code": "A", "name": "サンプル事業所A（架空）", "area": "東京都サンプル区", "phone": "000-0000-0001"},
+    {"code": "B", "name": "サンプル事業所B（架空）", "area": "東京都サンプル区", "phone": "000-0000-0002"},
+    {"code": "C", "name": "サンプル事業所C（架空）", "area": "東京都サンプル市", "phone": "000-0000-0003"},
 ]
 
 app = FastAPI(title="Lab public directory (fictional)")
