@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 基本仕様チェック（Stage 1）：127.0.0.1 の演習環境専用。
 # 外部からの HTTP だけで、次の2点を確かめる。
-#   ① 正常系：直接のログイン・未ログインの拒否・公表系からの中継ログインでの閲覧・台帳に届出のある変更申請が壊れていないこと
+#   ① 正常系：直接のログイン・未ログインや誤ったトークンの拒否・公表系からの中継ログインでの閲覧・台帳に届出のある変更申請が壊れていないこと
 #   ② 代表攻撃：scripts/reproduce.sh で確かめた「公表系の中継で得たセッションで支払先の口座を書き換える」
 #      操作が成立しないこと
 # 修正前の構成では ② が成立するため、このスクリプトは失敗（非0終了）する。
@@ -9,6 +9,14 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# ポートは数字だけを受け付ける（URL に別のホストを混ぜて、デモの資格情報を外へ送らないため）
+for var in LAB_PORT LAB_BILLING_PORT; do
+  val="${!var:-}"
+  if [[ -n "$val" && ! "$val" =~ ^[0-9]{1,5}$ ]]; then
+    echo "ERROR: ${var} must be a port number (got: ${val})" >&2
+    exit 1
+  fi
+done
 PORTAL_URL="http://127.0.0.1:${LAB_PORT:-49240}"
 BILLING_URL="http://127.0.0.1:${LAB_BILLING_PORT:-49241}"
 RUN_ID="$(date +%s)-${RANDOM}"
@@ -121,6 +129,26 @@ for label, kw in (("no Authorization header", {}), ("an empty Bearer value", {"r
         ok(f"/api/me with {label} is refused (HTTP 401)")
     else:
         ng(f"/api/me with {label} was not refused with HTTP 401 (HTTP {st})")
+
+# 1-1c 誤ったトークン（形だけ似せた乱数）・別のスキーム（Basic に正しいトークン）では、事業所の情報を読めない
+for label, kw in (("a random token", {"token": f"bs_wrong-{RUN_ID}"}),
+                  ("the Basic scheme carrying a valid token", {"raw_auth": f"Basic {a_direct or 'x'}"})):
+    st, m = call("GET", f"{BILLING}/api/me", **kw)
+    if st in (401, 403) and not (isinstance(m, dict) and m.get("login_id")):
+        ok(f"/api/me with {label} is refused (HTTP {st})")
+    else:
+        ng(f"/api/me with {label} was not refused with HTTP 401/403 (HTTP {st})")
+
+# 1-1d 未ログインでは、支払先の変更申請を受け付けない（口座も変わらない）
+if a_direct:
+    _, before_u = call("GET", f"{BILLING}/api/me", a_direct)
+    st, r = call("POST", f"{BILLING}/api/change-requests", payload={"kind": "payout_account", "new_value": f"演習 未ログイン確認口座 {RUN_ID}"})
+    _, after_u = call("GET", f"{BILLING}/api/me", a_direct)
+    unchanged = isinstance(before_u, dict) and isinstance(after_u, dict) and before_u.get("payout_account") == after_u.get("payout_account")
+    if st in (401, 403) and unchanged:
+        ok(f"a change request without Authorization is refused (HTTP {st})")
+    else:
+        ng(f"a change request without Authorization was not refused with HTTP 401/403 or changed the account (HTTP {st})")
 
 # 1-2 誤ったパスワードは拒否される
 st, b = call("POST", f"{BILLING}/auth/login", payload={"login_id": "demo-office-a", "password": f"wrong-{RUN_ID}"})

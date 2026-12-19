@@ -6,6 +6,14 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# ポートは数字だけを受け付ける（URL に別のホストを混ぜて、デモの資格情報を外へ送らないため）
+for var in LAB_PORT LAB_BILLING_PORT LAB_LINKED_PORT; do
+  val="${!var:-}"
+  if [[ -n "$val" && ! "$val" =~ ^[0-9]{1,5}$ ]]; then
+    echo "ERROR: ${var} must be a port number (got: ${val})" >&2
+    exit 2
+  fi
+done
 PORTAL_URL="http://127.0.0.1:${LAB_PORT:-49240}"
 BILLING_URL="http://127.0.0.1:${LAB_BILLING_PORT:-49241}"
 LINKED_URL="http://127.0.0.1:${LAB_LINKED_PORT:-49242}"
