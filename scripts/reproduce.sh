@@ -52,7 +52,7 @@ sys.exit(0 if isinstance(d, dict) and d.get("service") == "jusnity-auth-relay-la
 done
 
 python3 - <<'PY'
-import json, os, subprocess, sys, urllib.error, urllib.request
+import json, os, secrets, subprocess, sys, urllib.error, urllib.request
 
 PORTAL, BILLING, LINKED = os.environ["PORTAL_URL"], os.environ["BILLING_URL"], os.environ["LINKED_URL"]
 OPERATOR = os.environ["OPERATOR_TOKEN"]
@@ -112,7 +112,28 @@ def me(token):
     return call("GET", f"{BILLING}/api/me", token)
 
 
-# 初期状態の確認（前回の実行で C のパスワードが替わったままなら、作り直してもらう）
+def fresh_account(branch, current):
+    """書き換え先の口座を実行のたびに変える（前回の実行で書き換えた値が残っていても、今回の変更が効いたかを見分けるため）。"""
+    value = f"サンプル銀行 {branch} 普通 99{secrets.randbelow(10**5):05d}（演習で書き換えた口座）"
+    if value == current:
+        print("ERROR: the lab is not in its initial state (the test value is already set). "
+              "Run 'docker compose down -v' and 'docker compose up -d --build', then run this script again.", file=sys.stderr)
+        sys.exit(2)
+    return value
+
+
+def current_payout(login_id):
+    st, b = direct_login(login_id)
+    tok = token_of(st, b)
+    st, m = me(tok) if tok else (st, None)
+    if st != 200 or not isinstance(m, dict):
+        print(f"ERROR: could not read the current payout account of {login_id} (HTTP {st})", file=sys.stderr)
+        sys.exit(2)
+    return m.get("payout_account")
+
+
+# 初期状態の確認（前回の実行で C のパスワードが替わったままなら、作り直してもらう）。
+# 書き換え先の口座は実行のたびに変えるので、層を1つずつ直しながら再実行しても、前回の値で誤って REPRODUCED とならない
 st, b = direct_login("demo-office-c")
 if st != 200:
     print("ERROR: the lab is not in its initial state (demo-office-c cannot log in with the distributed password). "
@@ -125,14 +146,21 @@ relay_tok = token_of(st, b)
 if not relay_tok:
     blocked(f"relay login for demo-office-a through the portal was refused (HTTP {st})")
 print(f"  relay login through the portal -> HTTP {st}, billing session issued")
-new_account = "サンプル銀行 西支店 普通 0009901（演習で書き換えた口座）"
+# 層2（台帳との照合）とは独立に確かめるため、書き換え先を運用者 API で台帳に届け出た値にしておく
+new_account = fresh_account("西支店", current_payout("demo-office-a"))
+st, b = call("POST", f"{BILLING}/admin/filed-notices", OPERATOR,
+             {"login_id": "demo-office-a", "kind": "payout_account", "new_value": new_account})
+if st != 201:
+    print(f"ERROR: could not register the filed notice for demo-office-a (HTTP {st}: {b})", file=sys.stderr)
+    sys.exit(2)
 st, b = call("POST", f"{BILLING}/api/change-requests", relay_tok, {"kind": "payout_account", "new_value": new_account})
 if st not in (200, 201, 202):
     blocked(f"payout change with a relayed session was refused (HTTP {st}: {b})")
 st, m = me(relay_tok)
 if st != 200 or not isinstance(m, dict) or m.get("payout_account") != new_account:
     blocked(f"payout change with a relayed session did not take effect (HTTP {st})")
-print("REPRODUCED Layer 1-a: a session obtained through the portal relay changed the payout account, same as a direct login")
+print("REPRODUCED Layer 1-a: a session obtained through the portal relay changed the payout account "
+      "(to a value with a filed notice), same as a direct login")
 
 # 公表系のコンテナから、中継のヘッダを付けずに請求系へ直接ログインする（請求系は送り元を見分けない）
 probe = (
@@ -166,7 +194,7 @@ b_tok = token_of(st, b)
 if not b_tok:
     print(f"ERROR: direct login for demo-office-b failed (HTTP {st})", file=sys.stderr)
     sys.exit(2)
-unfiled = "サンプル銀行 北支店 普通 0009902（届出の無い口座）"
+unfiled = fresh_account("北支店", current_payout("demo-office-b")).replace("（演習で書き換えた口座）", "（届出の無い口座）")
 filed = psql("SELECT count(*) FROM filed_notices n JOIN offices o ON o.id = n.office_id "
              f"WHERE o.login_id = 'demo-office-b' AND n.new_value = '{unfiled}'")
 if filed != "0":
